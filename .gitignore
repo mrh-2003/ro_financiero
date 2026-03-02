@@ -1,0 +1,33 @@
+# --- Entornos Virtuales ---
+.venv/
+venv/
+env/
+bin/
+obj/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.python-version
+
+# --- Streamlit ---
+# No subas carpetas de configuración local que puedan tener credenciales
+.streamlit/config.toml
+.streamlit/secrets.toml
+
+# --- Datos y Modelos (Opcional pero recomendado) ---
+# Evita subir datasets pesados o modelos de ML de gran tamaño
+*.csv
+*.xlsx
+*.pkl
+*.h5
+*.joblib
+data/
+models/
+
+# --- Sistema y Otros ---
+.DS_Store
+.env
+.ipynb_checkpoints/
