@@ -3,10 +3,13 @@ import plotly.express as px
 import networkx as nx
 from pyvis.network import Network
 import pandas as pd
+import streamlit as st
 
 class Visualizador:
     @staticmethod
     def crear_barras(df, x_col, y_col, title, x_label, y_label, color_map=None):
+        usar_log = st.session_state.get('vista_logaritmica', True)
+        
         if isinstance(df, pd.Series):
             df = df.reset_index()
             if len(df.columns) == 2:
@@ -20,7 +23,8 @@ class Visualizador:
             title=title,
             labels={x_col: x_label, y_col: y_label},
             color=y_col,
-            color_continuous_scale='Viridis'
+            color_continuous_scale='Viridis',
+            log_y=usar_log
         )
         
         fig.update_layout(
@@ -444,6 +448,8 @@ class Visualizador:
     
     @staticmethod
     def crear_scatter(df, x_col, y_col, title, size_col=None, color_col=None):
+        usar_log = st.session_state.get('vista_logaritmica', True)
+        
         fig = px.scatter(
             df,
             x=x_col,
@@ -451,7 +457,9 @@ class Visualizador:
             size=size_col,
             color=color_col,
             title=title,
-            hover_data=df.columns
+            hover_data=df.columns,
+            log_x=usar_log if df[x_col].min() > 0 else False,
+            log_y=usar_log if df[y_col].min() > 0 else False
         )
         
         fig.update_layout(height=500)

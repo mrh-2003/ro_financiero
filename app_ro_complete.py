@@ -1,7 +1,7 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
-from datetime import datetime
+from datetime import datetime, date
 import io
 import base64
 from db_manager_ro import DatabaseManager
@@ -16,99 +16,220 @@ st.set_page_config(page_title="Sistema Análisis RO", layout="wide", page_icon="
 if 'db_manager' not in st.session_state:
     st.session_state.db_manager = DatabaseManager()
 
-def aplicar_filtros_generales():
+def aplicar_filtros_generales(df_todas_operaciones):
     with st.sidebar:
         st.header("🔍 Filtros Generales")
         
-        filtros = {}
+        if 'filtros_modificados' not in st.session_state:
+            st.session_state.filtros_modificados = False
         
-        moneda_util = st.multiselect(
-            "Moneda Utilizada",
-            ["Sol peruano", "Dólar estadounidense", "Euro", "Libra esterlina (de Gran Bretaña)"]
-        )
-        if moneda_util:
-            filtros['moneda_utilizada'] = moneda_util
+        if 'filtros_aplicados' not in st.session_state:
+            st.session_state.filtros_aplicados = {}
         
-        tipo_fondo = st.multiselect(
-            "Tipo Fondo",
-            ["Operación realizada con fondos en efectivo", "Operación realizada con fondos que no son efectivo"]
-        )
-        if tipo_fondo:
-            filtros['tipo_fondo'] = tipo_fondo
+        st.info("💡 Modifique los filtros y presione 'Aplicar Filtros' para actualizar.")
         
-        forma_ope = st.multiselect(
-            "Forma Operación",
-            ["Otros", "Medios o plataformas virtuales", "Presencialmente (a través de la ventanilla)", "Procesamiento por lotes (batch)"]
-        )
-        if forma_ope:
-            filtros['forma_ope'] = forma_ope
+        filtros_temp = {}
+        
+        st.subheader("📅 Rangos de Fecha")
+        st.caption("Columnas: FechaOp")
+        
+        if 'FechaOp' in df_todas_operaciones.columns:
+            try:
+                fecha_min_bd = pd.to_datetime(df_todas_operaciones['FechaOp']).min().date()
+                fecha_max_bd = pd.to_datetime(df_todas_operaciones['FechaOp']).max().date()
+            except:
+                fecha_min_bd = date.today()
+                fecha_max_bd = date.today()
+        else:
+            fecha_min_bd = date.today()
+            fecha_max_bd = date.today()
+        
+        fecha_min = st.date_input("Fecha Mínima", value=fecha_min_bd, key="fecha_min_input")
+        fecha_max = st.date_input("Fecha Máxima", value=fecha_max_bd, key="fecha_max_input")
+        
+        if fecha_min > fecha_min_bd or fecha_max < fecha_max_bd:
+            st.session_state.filtros_modificados = True
+        
+        if fecha_min > fecha_min_bd:
+            filtros_temp['fecha_min'] = fecha_min
+        if fecha_max < fecha_max_bd:
+            filtros_temp['fecha_max'] = fecha_max
+        
+        st.subheader("💰 Rangos de Monto")
+        st.caption("Columnas: MontoOpe")
+        
+        if 'MontoOpe' in df_todas_operaciones.columns:
+            monto_min_bd = float(df_todas_operaciones['MontoOpe'].min())
+            monto_max_bd = float(df_todas_operaciones['MontoOpe'].max())
+        else:
+            monto_min_bd = 0.0
+            monto_max_bd = 1000000.0
         
         col1, col2 = st.columns(2)
         with col1:
-            monto_min = st.number_input("Monto Mínimo", min_value=0.0, value=0.0)
-            if monto_min > 0:
-                filtros['monto_min'] = monto_min
-        
+            monto_min = st.number_input("Monto Mínimo", min_value=0.0, value=monto_min_bd, step=100.0, format="%.2f", key="monto_min_input")
         with col2:
-            monto_max = st.number_input("Monto Máximo", min_value=0.0, value=0.0)
-            if monto_max > 0:
-                filtros['monto_max'] = monto_max
+            monto_max = st.number_input("Monto Máximo", min_value=0.0, value=monto_max_bd, step=100.0, format="%.2f", key="monto_max_input")
         
-        fecha_min = st.date_input("Fecha Mínima")
-        if fecha_min:
-            filtros['fecha_min'] = fecha_min
+        if monto_min > monto_min_bd or monto_max < monto_max_bd:
+            st.session_state.filtros_modificados = True
         
-        fecha_max = st.date_input("Fecha Máxima")
-        if fecha_max:
-            filtros['fecha_max'] = fecha_max
+        if monto_min > monto_min_bd:
+            filtros_temp['monto_min'] = monto_min
+        if monto_max < monto_max_bd:
+            filtros_temp['monto_max'] = monto_max
         
-        st.subheader("Filtros Adicionales")
+        st.subheader("🏦 Filtros de Operación")
         
+        st.caption("Columna: MonedaUtilizada")
+        opciones_moneda = ["Sol peruano", "Dólar estadounidense", "Euro", "Libra esterlina (de Gran Bretaña)"]
+        moneda_util = st.multiselect(
+            "Moneda Utilizada",
+            options=opciones_moneda,
+            default=opciones_moneda,
+            key="moneda_input"
+        )
+        if len(moneda_util) < len(opciones_moneda) and len(moneda_util) > 0:
+            filtros_temp['moneda_utilizada'] = moneda_util
+            st.session_state.filtros_modificados = True
+        
+        st.caption("Columna: TipoFondo")
+        opciones_fondo = ["Operación realizada con fondos en efectivo", "Operación realizada con fondos que no son efectivo"]
+        tipo_fondo = st.multiselect(
+            "Tipo Fondo",
+            options=opciones_fondo,
+            default=opciones_fondo,
+            key="fondo_input"
+        )
+        if len(tipo_fondo) < len(opciones_fondo) and len(tipo_fondo) > 0:
+            filtros_temp['tipo_fondo'] = tipo_fondo
+            st.session_state.filtros_modificados = True
+        
+        st.caption("Columna: FormaOpe")
+        opciones_forma = ["Otros", "Medios o plataformas virtuales", "Presencialmente (a través de la ventanilla)", "Procesamiento por lotes (batch)"]
+        forma_ope = st.multiselect(
+            "Forma Operación",
+            options=opciones_forma,
+            default=opciones_forma,
+            key="forma_input"
+        )
+        if len(forma_ope) < len(opciones_forma) and len(forma_ope) > 0:
+            filtros_temp['forma_ope'] = forma_ope
+            st.session_state.filtros_modificados = True
+        
+        st.subheader("👥 Filtros de Personas")
+        
+        st.caption("Columna: TipDocSol")
+        opciones_doc_sol = ["Documento Nacional de Identidad (DNI)", "Carné de extranjería"]
         tip_doc_sol = st.multiselect(
             "Tipo Doc. Ejecutante",
-            ["Documento Nacional de Identidad (DNI)", "Carné de extranjería"]
+            options=opciones_doc_sol,
+            default=opciones_doc_sol,
+            key="doc_sol_input"
         )
-        if tip_doc_sol:
-            filtros['tip_doc_sol'] = tip_doc_sol
+        if len(tip_doc_sol) < len(opciones_doc_sol) and len(tip_doc_sol) > 0:
+            filtros_temp['tip_doc_sol'] = tip_doc_sol
+            st.session_state.filtros_modificados = True
         
+        st.caption("Columna: TipRelOrd")
+        opciones_rel = ["Cliente habitual", "Cliente no habitual"]
         tip_rel_ord = st.multiselect(
             "Tipo Relación Ordenante",
-            ["Cliente habitual", "Cliente no habitual"]
+            options=opciones_rel,
+            default=opciones_rel,
+            key="rel_input"
         )
-        if tip_rel_ord:
-            filtros['tip_rel_ord'] = tip_rel_ord
+        if len(tip_rel_ord) < len(opciones_rel) and len(tip_rel_ord) > 0:
+            filtros_temp['tip_rel_ord'] = tip_rel_ord
+            st.session_state.filtros_modificados = True
         
+        st.caption("Columna: CondResidenciaOrd")
+        opciones_residencia = ["Residente", "No residente"]
         cond_res_ord = st.multiselect(
             "Condición Residencia Ordenante",
-            ["Residente", "No residente"]
+            options=opciones_residencia,
+            default=opciones_residencia,
+            key="residencia_input"
         )
-        if cond_res_ord:
-            filtros['cond_residencia_ord'] = cond_res_ord
+        if len(cond_res_ord) < len(opciones_residencia) and len(cond_res_ord) > 0:
+            filtros_temp['cond_residencia_ord'] = cond_res_ord
+            st.session_state.filtros_modificados = True
         
+        st.caption("Columna: TipPerOrd")
+        opciones_per = ["Persona jurídica domiciliada en el Perú", 
+                        "Persona natural sin actividad comercial o negocio",
+                        "Persona natural con actividad comercial o negocio"]
         tip_per_ord = st.multiselect(
             "Tipo Persona Ordenante",
-            ["Persona jurídica domiciliada en el Perú", 
-             "Persona natural sin actividad comercial o negocio",
-             "Persona natural con actividad comercial o negocio"]
+            options=opciones_per,
+            default=opciones_per,
+            key="per_input"
         )
-        if tip_per_ord:
-            filtros['tip_per_ord'] = tip_per_ord
+        if len(tip_per_ord) < len(opciones_per) and len(tip_per_ord) > 0:
+            filtros_temp['tip_per_ord'] = tip_per_ord
+            st.session_state.filtros_modificados = True
         
+        st.subheader("🌍 Filtros de Alcance")
+        
+        st.caption("Columna: AlcanceOpe")
+        opciones_alcance = ["Nacional", "Internacional"]
         alcance = st.multiselect(
             "Alcance Operación",
-            ["Nacional", "Internacional"]
+            options=opciones_alcance,
+            default=opciones_alcance,
+            key="alcance_input"
         )
-        if alcance:
-            filtros['alcance_ope'] = alcance
+        if len(alcance) < len(opciones_alcance) and len(alcance) > 0:
+            filtros_temp['alcance_ope'] = alcance
+            st.session_state.filtros_modificados = True
         
+        st.caption("Columna: IntermediarioOpe")
+        opciones_inter = ["Fuera de la Cámara de Compensación", "Vía Cámara de Compensación"]
         intermediario = st.multiselect(
             "Intermediario Operación",
-            ["Fuera de la Cámara de Compensación", "Vía Cámara de Compensación"]
+            options=opciones_inter,
+            default=opciones_inter,
+            key="inter_input"
         )
-        if intermediario:
-            filtros['intermediario_ope'] = intermediario
+        if len(intermediario) < len(opciones_inter) and len(intermediario) > 0:
+            filtros_temp['intermediario_ope'] = intermediario
+            st.session_state.filtros_modificados = True
         
-        return filtros
+        st.caption("Columna: TipoOpe")
+        if 'TipoOpe' in df_todas_operaciones.columns:
+            opciones_tipo_ope = sorted(df_todas_operaciones['TipoOpe'].dropna().unique().tolist())
+            if len(opciones_tipo_ope) > 0 and len(opciones_tipo_ope) < 50:
+                tipo_ope_sel = st.multiselect(
+                    "Tipo de Operación",
+                    options=opciones_tipo_ope,
+                    default=opciones_tipo_ope,
+                    key="tipo_ope_input"
+                )
+                if len(tipo_ope_sel) < len(opciones_tipo_ope) and len(tipo_ope_sel) > 0:
+                    filtros_temp['tipo_ope'] = tipo_ope_sel
+                    st.session_state.filtros_modificados = True
+        
+        st.divider()
+        
+        st.subheader("📊 Opciones de Visualización")
+        usar_log = st.checkbox("Generar vista logarítmica", value=True, key="vista_log")
+        st.session_state.vista_logaritmica = usar_log
+        
+        st.divider()
+        
+        boton_aplicar = st.button(
+            "✅ Aplicar Filtros",
+            type="primary",
+            disabled=not st.session_state.filtros_modificados,
+            use_container_width=True
+        )
+        
+        if boton_aplicar:
+            st.session_state.filtros_aplicados = filtros_temp.copy()
+            st.session_state.filtros_modificados = False
+            st.rerun()
+        
+        return st.session_state.filtros_aplicados
 
 def descargar_excel(df, nombre_archivo):
     output = io.BytesIO()
@@ -168,95 +289,88 @@ def pagina_carga_datos():
 def pagina_analisis():
     st.title("📊 Análisis de Datos RO")
     
-    df_cargas = st.session_state.db_manager.get_cargas()
+    if 'df_analisis' not in st.session_state:
+        st.session_state.df_analisis = None
     
-    if df_cargas.empty:
-        st.warning("No hay cargas. Por favor cargue un archivo primero.")
+    if 'vista_logaritmica' not in st.session_state:
+        st.session_state.vista_logaritmica = True
+    
+    df_todas_operaciones = st.session_state.db_manager.get_todas_operaciones(None)
+    
+    if df_todas_operaciones.empty:
+        st.warning("No hay datos cargados en el sistema. Por favor cargue un archivo primero.")
         return
     
-    carga_seleccionada = st.selectbox(
-        "Seleccionar Carga para Analizar",
-        df_cargas['codigo_carga'].tolist()
-    )
+    st.success(f"📊 Base de datos cargada: {len(df_todas_operaciones):,} operaciones totales")
     
-    if carga_seleccionada:
-        filtros = aplicar_filtros_generales()
-        
-        df_operaciones = st.session_state.db_manager.get_operaciones_por_carga(carga_seleccionada, filtros)
-        
-        if df_operaciones.empty:
-            st.warning("No hay operaciones para esta carga con los filtros aplicados")
-            return
-        
-        st.success(f"Total de operaciones: {len(df_operaciones):,}")
-        
-        col1, col2, col3 = st.columns(3)
-        with col1:
-            st.metric("Monto Total", f"${df_operaciones['MontoOpe'].sum():,.2f}")
-        with col2:
-            st.metric("Clientes Únicos", df_operaciones['codunicocli_p'].nunique())
-        with col3:
-            if 'FechaOp' in df_operaciones.columns:
-                st.metric("Período", f"{df_operaciones['FechaOp'].min()} - {df_operaciones['FechaOp'].max()}")
-        
-        analizador = AnalizadorRO(df_operaciones)
-        viz = Visualizador()
-        
-        st.subheader("Seleccione el Tipo de Análisis")
-        
-        categorias = {
-            "🌍 Transferencias Internacionales": [
-                "2. Post Transferencia Internacional",
-                "27. Países Recepción Internacional",
-                "28. Países Envío Internacional"
-            ],
-            "👥 Análisis de Actores Comunes": [
-                "3. Ejecutantes Comunes",
-                "4. Ordenantes Comunes",
-                "5. Beneficiarios Comunes",
-                "7. Cuentas Ordenantes Comunes",
-                "8. Cuentas Beneficiarias Comunes"
-            ],
-            "💰 Análisis de Operaciones": [
-                "6. Porcentaje de Efectivo",
-                "9. Operaciones Simultáneas",
-                "10. Ranking de Operaciones",
-                "29. Operaciones Entre Clientes"
-            ],
-            "🎯 Actividades Económicas": [
-                "11. Actividad Ejecutantes",
-                "12. Actividad Ordenantes",
-                "13. Actividad Beneficiarios",
-                "14. Consolidado Actividades"
-            ],
-            "⚠️ Análisis de Riesgo": [
-                "15. Actividades de Riesgo",
-                "16. Plaza Efectivo",
-                "17. Origen Fondos (Sin Minería)",
-                "18. Actividad Ejecutante + Minería",
-                "19. Actividad Ordenante + Minería",
-                "20. Actividad Beneficiario + Minería",
-                "21. Consolidado Minería"
-            ],
-            "🔗 Análisis de Conexiones": [
-                "22. Misma Dirección",
-                "23. Mismo Teléfono"
-            ],
-            "🌏 Análisis de Nacionalidad": [
-                "24. Nacionalidad Ejecutantes",
-                "25. Nacionalidad Ordenantes",
-                "26. Nacionalidad Beneficiarios"
-            ],
-            "📊 Tops por Columnas": [
-                "Top 10 - Todas las Columnas"
-            ]
-        }
-        
-        categoria_sel = st.selectbox("Categoría", list(categorias.keys()))
-        analisis_sel = st.selectbox("Análisis", categorias[categoria_sel])
-        
-        if st.button("🚀 Ejecutar Análisis", type="primary"):
-            ejecutar_analisis(analisis_sel, analizador, viz, df_operaciones)
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        st.metric("Monto Total", f"${df_todas_operaciones['MontoOpe'].sum():,.2f}")
+    with col2:
+        st.metric("Clientes Únicos", df_todas_operaciones['codunicocli_p'].nunique())
+    with col3:
+        if 'FechaOp' in df_todas_operaciones.columns:
+            fecha_min = pd.to_datetime(df_todas_operaciones['FechaOp'].min()).strftime('%d/%m/%Y')
+            fecha_max = pd.to_datetime(df_todas_operaciones['FechaOp'].max()).strftime('%d/%m/%Y')
+            st.metric("Período", f"{fecha_min} a {fecha_max}")
+    
+    st.divider()
+    
+    filtros = aplicar_filtros_generales(df_todas_operaciones)
+    
+    df_operaciones = st.session_state.db_manager.get_todas_operaciones(filtros)
+    
+    if df_operaciones.empty:
+        st.warning("No hay operaciones con los filtros aplicados. Intente ajustar los filtros.")
+        return
+    
+    st.info(f"🔍 Operaciones después de filtros: {len(df_operaciones):,}")
+    
+    st.session_state.df_analisis = df_operaciones
+    
+    st.subheader("Seleccione el Reporte a Ejecutar")
+    
+    reportes_principales = [
+        "1. Top 10 - Todas las Columnas",
+        "2. Post Transferencia Internacional",
+        "3. Ejecutantes Comunes",
+        "4. Ordenantes Comunes",
+        "5. Beneficiarios Comunes",
+        "6. Porcentaje de Efectivo",
+        "7. Cuentas Ordenantes Comunes",
+        "8. Cuentas Beneficiarias Comunes",
+        "9. Operaciones Simultáneas",
+        "10. Ranking de Operaciones",
+        "11. Actividad Ejecutantes",
+        "12. Actividad Ordenantes",
+        "13. Actividad Beneficiarios",
+        "14. Consolidado Actividades",
+        "15. Actividades de Riesgo",
+        "16. Plaza Efectivo",
+        "17. Origen Fondos (Sin Minería)",
+        "18. Actividad Ejecutante + Minería",
+        "19. Actividad Ordenante + Minería",
+        "20. Actividad Beneficiario + Minería",
+        "21. Consolidado Minería",
+        "22. Misma Dirección",
+        "23. Mismo Teléfono",
+        "24. Nacionalidad Ejecutantes",
+        "25. Nacionalidad Ordenantes",
+        "26. Nacionalidad Beneficiarios",
+        "27. Países Recepción Internacional",
+        "28. Países Envío Internacional",
+        "29. Operaciones Entre Clientes"
+    ]
+    
+    analisis_sel = st.selectbox("Seleccione el reporte", reportes_principales, label_visibility="collapsed")
+    
+    if st.button("🚀 Ejecutar Análisis", type="primary", use_container_width=True):
+        if st.session_state.df_analisis is not None and not st.session_state.df_analisis.empty:
+            analizador = AnalizadorRO(st.session_state.df_analisis)
+            viz = Visualizador()
+            ejecutar_analisis(analisis_sel, analizador, viz, st.session_state.df_analisis)
+        else:
+            st.error("No hay datos para analizar. Por favor aplique los filtros primero.")
 
 def ejecutar_analisis(tipo_analisis, analizador, viz, df_operaciones):
     st.divider()
@@ -716,7 +830,7 @@ def ejecutar_analisis(tipo_analisis, analizador, viz, df_operaciones):
         else:
             st.info("No hay operaciones entre clientes de la muestra")
     
-    elif tipo_analisis == "Top 10 - Todas las Columnas":
+    elif tipo_analisis == "1. Top 10 - Todas las Columnas":
         st.header("📊 Top 10 por Todas las Columnas")
         resultados = analizador.reporte_top_columnas()
         for nombre, df in resultados.items():
